@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>THE HUNGRY NEST · Spoon Rewards Club</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <img src="/logo.png" alt="THE HUNGRY NEST Logo" class="brand-logo">
+    <div class="brand">THE HUNGRY NEST</div>
+    <div class="tag">HOT COFFEE · TEA · SANDWICH · MAGGI · FRIES · MOCKTAILS</div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <span class="eyebrow">THE HUNGRY NEST REWARDS CLUB</span>
+      <h1>Collect Golden Spoons. Taste Free Treats.</h1>
+      <p>Join our digital Spoon Card in seconds and earn free favourites every time you visit us.</p>
+      <div class="foodbits">
+        <span>☕ Hot Coffee &amp; Tea</span>
+        <span>🥪 Grilled Sandwiches</span>
+        <span>🍜 Masala Maggi</span>
+        <span>🍟 Crispy Fries</span>
+        <span>🍹 Chilled Mocktails</span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Open Your Spoon Card</h2>
+      <p>Enter your name and mobile number to create your personal loyalty card or reopen your existing card.</p>
+      <form id="register">
+        <label for="cust-name">Your Name</label>
+        <input id="cust-name" name="name" required minlength="2" maxlength="80" autocomplete="name" placeholder="e.g. Aarav Sharma">
+
+        <label for="cust-phone">Mobile Number</label>
+        <input id="cust-phone" name="phone" required inputmode="tel" autocomplete="tel" placeholder="e.g. 9876543210">
+
+        <button class="primary" id="submitBtn" type="submit">
+          <span>Open My Loyalty Card →</span>
+        </button>
+      </form>
+      <div id="msg" class="message" role="status" aria-live="polite"></div>
+      <p class="tiny">One card per mobile number. Keep your personal card link private.</p>
+    </section>
+
+    <section class="panel rewards">
+      <h2>How Spoon Rewards Work</h2>
+      <div class="rewardrow">
+        <b>🥄 5 Golden Spoons</b>
+        <strong>1 FREE Treat</strong>
+      </div>
+      <div class="rewardrow">
+        <b>🥄 10 Golden Spoons</b>
+        <strong>2 FREE Treats Total</strong>
+      </div>
+      <p class="tiny" style="margin-top: 10px;">
+        Show your personal QR code to our staff at checkout. One verified stamp can be added every 2.5 hours per visit.
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    <h2>THE HUNGRY NEST</h2>
+    <p>Craving coffee, Maggi, sandwiches, fries, or mocktails?</p>
+    <a class="insta" href="https://www.instagram.com/thehungarynest/" target="_blank" rel="noopener noreferrer">
+      ◎ FOLLOW US ON INSTAGRAM
+    </a>
+    <p class="tiny" style="color: #f7edda; margin-top: 6px;">@thehungarynest</p>
+  </footer>
+
+  <script>
+    const form = document.getElementById('register');
+    const msg = document.getElementById('msg');
+    const submitBtn = document.getElementById('submitBtn');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      msg.className = 'message';
+      msg.textContent = 'Opening your loyalty card…';
+      submitBtn.disabled = true;
+
+      try {
+        const payload = Object.fromEntries(new FormData(form));
+        const res = await fetch('/api/customer/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Could not open card.');
+        location.href = data.cardUrl;
+      } catch (err) {
+        msg.className = 'message error';
+        msg.textContent = err.message;
+        submitBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Owner Admin · THE HUNGRY NEST</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+</head>
+<body>
+  <header>
+    <img src="/logo.png" alt="THE HUNGRY NEST Logo" class="brand-logo">
+    <div class="brand">THE HUNGRY NEST</div>
+    <div class="tag">OWNER ADMIN DASHBOARD</div>
+  </header>
+
+  <main>
+    <!-- Login View -->
+    <section id="loginBox" class="panel">
+      <span class="eyebrow">PRIVATE OWNER ACCESS</span>
+      <h1>Admin Login</h1>
+      <p>Sign in with your master owner credentials to scan customer QR codes and manage rewards.</p>
+      <form id="loginForm">
+        <label for="adm-user">Username</label>
+        <input id="adm-user" name="username" required autocomplete="username" value="owner">
+
+        <label for="adm-pass">Password</label>
+        <input id="adm-pass" name="password" type="password" required autocomplete="current-password" placeholder="Enter admin password">
+
+        <button class="primary" id="loginBtn" type="submit">Sign In</button>
+      </form>
+      <div id="loginMsg" class="message error" role="status" aria-live="polite"></div>
+    </section>
+
+    <!-- Dashboard View -->
+    <section id="dashboard" class="hidden">
+      <div class="panel">
+        <div class="row">
+          <div>
+            <span class="eyebrow">MASTER OWNER PANEL</span>
+            <h1 style="margin-bottom: 0;">Dashboard</h1>
+          </div>
+          <button class="secondary" id="logoutBtn" type="button">Log Out</button>
+        </div>
+
+        <div class="stats">
+          <div><small>Customers</small><b id="statCustomers">0</b></div>
+          <div><small>Stamps Issued</small><b id="statStamps">0</b></div>
+          <div><small>Rewards Redeemed</small><b id="statRedeemed">0</b></div>
+          <div><small>Rewards Pending</small><b id="statPending">0</b></div>
+        </div>
+      </div>
+
+      <!-- QR Scanner -->
+      <div class="panel">
+        <h2>Scan Customer QR</h2>
+        <p>Use your phone camera over HTTPS to scan a customer's personal QR code and approve 1 visit stamp.</p>
+        <div id="reader"></div>
+        <div id="scanMsg" class="message" role="status" aria-live="polite"></div>
+
+        <label for="manualId">Or Enter Customer QR ID Manually</label>
+        <input id="manualId" placeholder="Paste customer UUID from QR">
+        <button class="primary" id="manualAddBtn" type="button">Verify &amp; Add Stamp</button>
+      </div>
+
+      <!-- Customer Records -->
+      <div class="panel">
+        <div class="row" style="margin-bottom: 8px;">
+          <h2 style="margin: 0;">Customer Records</h2>
+          <button class="secondary" id="refreshDashBtn" type="button">↻ Refresh</button>
+        </div>
+        <input id="searchInput" placeholder="Search by customer name or phone number">
+        <div id="customerList"></div>
+      </div>
+
+      <!-- Printable Shop QR -->
+      <div class="panel">
+        <h2>Shop Counter QR Code</h2>
+        <p>Print this QR code for your tables or counter. Customers scan it with their normal phone camera to open THE HUNGRY NEST loyalty website.</p>
+        <div class="qr-box">
+          <img src="/api/shop-qr.png" class="qr" alt="THE HUNGRY NEST Shop QR Code">
+        </div>
+        <a class="secondary" href="/api/shop-qr.png" download="the-hungry-nest-shop-qr.png">Download Printable Shop QR</a>
+      </div>
+    </section>
+  </main>
+
+  <!-- Customer Detail & Redemption Modal -->
+  <div id="customerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalName">
+    <div class="modal-card">
+      <div class="row">
+        <div>
+          <span class="eyebrow">CUSTOMER PROFILE</span>
+          <h2 id="modalName" style="margin: 4px 0 2px;">Customer</h2>
+          <p class="tiny" id="modalPhone" style="margin: 0;"></p>
+        </div>
+        <button type="button" class="secondary" id="closeModalBtn">✕ Close</button>
+      </div>
+
+      <div class="stats" style="grid-template-columns: repeat(2, 1fr); margin-top: 14px;">
+        <div><small>Total Stamps</small><b id="modalStamps">0</b></div>
+        <div><small>Rewards Available</small><b id="modalAvail">0</b></div>
+        <div><small>Rewards Earned</small><b id="modalEarned">0</b></div>
+        <div><small>Rewards Redeemed</small><b id="modalClaimed">0</b></div>
+      </div>
+
+      <div id="modalMsg" class="message" role="status" aria-live="polite"></div>
+
+      <div class="row" style="margin-top: 10px;">
+        <button type="button" class="primary" id="modalAddStampBtn" style="flex: 1; margin-top: 0;">+ Add 1 Stamp</button>
+        <button type="button" class="secondary" id="modalRedeemBtn" style="flex: 1;">🎁 Redeem 1 Reward</button>
+      </div>
+
+      <h3>Visit History (Stamps)</h3>
+      <ul class="history-list" id="modalVisitHistory"></ul>
+
+      <h3>Reward Redemption History</h3>
+      <ul class="history-list" id="modalRewardHistory"></ul>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let customers = [];
+    let scanner = null;
+    let activeCustomerId = null;
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+
+    function fmtDate(iso) {
+      try {
+        return new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+      } catch (e) {
+        return iso;
+      }
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        headers: { 'Content-Type': 'application/json' },
+        ...opts
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Request failed.');
+      }
+      return data;
+    }
+
+    function playAdminChime() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const ctx = new Ctx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        gain.gain.setValueAtTime(0.15, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.26);
+      } catch (e) {}
+    }
+
+    async function checkSession() {
+      try {
+        const d = await api('/api/admin/me');
+        if (d.admin) openDash();
+      } catch (e) {}
+    }
+
+    function openDash() {
+      $('loginBox').classList.add('hidden');
+      $('dashboard').classList.remove('hidden');
+      refreshDashboard();
+      startScanner();
+    }
+
+    $('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      $('loginMsg').textContent = '';
+      $('loginBtn').disabled = true;
+      $('loginBtn').textContent = 'Signing in…';
+      try {
+        const body = Object.fromEntries(new FormData(e.target));
+        await api('/api/admin/login', { method: 'POST', body: JSON.stringify(body) });
+        openDash();
+      } catch (err) {
+        $('loginMsg').textContent = err.message;
+      } finally {
+        $('loginBtn').disabled = false;
+        $('loginBtn').textContent = 'Sign In';
+      }
+    });
+
+    $('logoutBtn').addEventListener('click', async () => {
+      if (scanner) {
+        try { await scanner.stop(); } catch (e) {}
+      }
+      await api('/api/admin/logout', { method: 'POST' });
+      location.reload();
+    });
+
+    async function refreshDashboard() {
+      try {
+        const s = await api('/api/admin/summary');
+        $('statCustomers').textContent = s.customers;
+        $('statStamps').textContent = s.stamps;
+        $('statRedeemed').textContent = s.redeemed;
+        $('statPending').textContent = s.pendingRewards;
+        customers = await api('/api/admin/customers');
+        drawCustomerList();
+      } catch (err) {
+        $('scanMsg').className = 'message error';
+        $('scanMsg').textContent = err.message;
+      }
+    }
+
+    function drawCustomerList() {
+      const q = $('searchInput').value.trim().toLowerCase();
+      const listEl = $('customerList');
+      listEl.innerHTML = '';
+
+      const filtered = customers.filter((c) =>
+        (`${c.name} ${c.phone}`).toLowerCase().includes(q)
+      );
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = '<p class="tiny" style="padding: 12px 0;">No customer records found yet.</p>';
+        return;
+      }
+
+      filtered.forEach((c) => {
+        const row = document.createElement('div');
+        row.className = 'customer';
+        row.innerHTML = `
+          <div>
+            <b>${esc(c.name)}</b>
+            <small>${esc(c.phone)} · ${c.stampCount} stamps · ${c.rewardsAvailable} reward(s) ready · ${c.rewardsClaimed} redeemed</small>
+          </div>
+          <button type="button" class="secondary">View</button>
+        `;
+        row.querySelector('button').addEventListener('click', () => openCustomerModal(c.id));
+        listEl.appendChild(row);
+      });
+    }
+
+    $('searchInput').addEventListener('input', drawCustomerList);
+    $('refreshDashBtn').addEventListener('click', refreshDashboard);
+
+    async function addStamp(id, targetMsgEl = $('scanMsg')) {
+      if (!id) {
+        targetMsgEl.className = 'message error';
+        targetMsgEl.textContent = 'Please scan or enter a valid customer QR ID.';
+        return;
+      }
+      targetMsgEl.className = 'message';
+      targetMsgEl.textContent = 'Verifying customer and adding stamp…';
+      try {
+        const d = await api('/api/admin/stamp', {
+          method: 'POST',
+          body: JSON.stringify({ customerId: id })
+        });
+        playAdminChime();
+        targetMsgEl.className = 'message success';
+        targetMsgEl.textContent = `Stamp added for ${d.customer.name}! Total stamps: ${d.customer.stampCount}.`;
+        await refreshDashboard();
+        if (activeCustomerId === id) {
+          renderCustomerModal(d.customer);
+        }
+      } catch (err) {
+        targetMsgEl.className = 'message error';
+        targetMsgEl.textContent = err.message;
+      }
+    }
+
+    $('manualAddBtn').addEventListener('click', () => {
+      addStamp($('manualId').value.trim());
+    });
+
+    async function startScanner() {
+      if (!window.Html5Qrcode) return;
+      $('reader').innerHTML = '';
+      try {
+        scanner = new Html5Qrcode('reader');
+        await scanner.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          async (decodedText) => {
+            try { await scanner.stop(); } catch (e) {}
+            const id = decodedText.trim();
+            $('manualId').value = id;
+            await addStamp(id);
+            setTimeout(startScanner, 2200);
+          },
+          () => {}
+        );
+      } catch (e) {
+        $('scanMsg').className = 'message';
+        $('scanMsg').textContent = 'Camera scanner unavailable. Ensure HTTPS and camera permissions are enabled, or enter the customer QR ID manually.';
+      }
+    }
+
+    function renderCustomerModal(c) {
+      activeCustomerId = c.id;
+      $('modalName').textContent = c.name;
+      $('modalPhone').textContent = `Mobile: ${c.phone} · Joined ${fmtDate(c.createdAt)}`;
+      $('modalStamps').textContent = c.stampCount;
+      $('modalAvail').textContent = c.rewardsAvailable;
+      $('modalEarned').textContent = c.rewardsEarned;
+      $('modalClaimed').textContent = c.rewardsClaimed;
+      $('modalRedeemBtn').disabled = c.rewardsAvailable < 1;
+
+      const visitsEl = $('modalVisitHistory');
+      visitsEl.innerHTML = c.visitHistory.length
+        ? c.visitHistory.map((v, idx) => `<li><span>Visit #${c.visitHistory.length - idx}</span><span>${fmtDate(v.created_at)}</span></li>`).join('')
+        : '<li><span>No visits recorded yet.</span></li>';
+
+      const rewardsEl = $('modalRewardHistory');
+      rewardsEl.innerHTML = c.rewardHistory.length
+        ? c.rewardHistory.map((r) => `<li><span>Milestone ${r.milestone} stamps</span><span>${fmtDate(r.claimed_at)}</span></li>`).join('')
+        : '<li><span>No rewards redeemed yet.</span></li>';
+    }
+
+    async function openCustomerModal(id) {
+      $('modalMsg').textContent = '';
+      try {
+        const c = await api(`/api/admin/customer/${encodeURIComponent(id)}`);
+        renderCustomerModal(c);
+        $('customerModal').classList.remove('hidden');
+      } catch (err) {
+        $('scanMsg').className = 'message error';
+        $('scanMsg').textContent = err.message;
+      }
+    }
+
+    $('closeModalBtn').addEventListener('click', () => {
+      $('customerModal').classList.add('hidden');
+      activeCustomerId = null;
+    });
+
+    $('modalAddStampBtn').addEventListener('click', () => {
+      if (activeCustomerId) addStamp(activeCustomerId, $('modalMsg'));
+    });
+
+    $('modalRedeemBtn').addEventListener('click', async () => {
+      if (!activeCustomerId) return;
+      $('modalMsg').className = 'message';
+      $('modalMsg').textContent = 'Redeeming reward…';
+      try {
+        const d = await api('/api/admin/reward/claim', {
+          method: 'POST',
+          body: JSON.stringify({ customerId: activeCustomerId })
+        });
+        playAdminChime();
+        $('modalMsg').className = 'message success';
+        $('modalMsg').textContent = `Reward redeemed! Remaining available: ${d.customer.rewardsAvailable}.`;
+        renderCustomerModal(d.customer);
+        await refreshDashboard();
+      } catch (err) {
+        $('modalMsg').className = 'message error';
+        $('modalMsg').textContent = err.message;
+      }
+    });
+
+    checkSession();
+  </script>
+</body>
+</html>

@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Spoon Card · THE HUNGRY NEST</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <img src="/logo.png" alt="THE HUNGRY NEST Logo" class="brand-logo">
+    <div class="brand">THE HUNGRY NEST</div>
+    <div class="tag">YOUR DIGITAL SPOON CARD</div>
+  </header>
+
+  <main id="mainContent">
+    <section class="panel" id="loadingPanel">
+      <p>Loading your loyalty card…</p>
+    </section>
+
+    <section class="panel hidden" id="cardPanel">
+      <div class="row">
+        <span class="eyebrow">PERSONAL LOYALTY CARD</span>
+        <button type="button" class="chip" id="soundToggle" title="Toggle stamp sound">🔊 Sound On</button>
+      </div>
+
+      <h1 id="hello">Hello!</h1>
+      <p id="subtext">Show your QR code at the counter on every visit to collect golden spoons.</p>
+
+      <div class="loyalty">
+        <div class="row">
+          <h2 id="cardTitle">Spoon Card #1</h2>
+          <b id="counter">0 / 10</b>
+        </div>
+        <div class="stamps" id="stamps"></div>
+        <div class="bar"><span id="bar" style="width: 0%"></span></div>
+        <div class="rewardrow"><b>🥄 5 stamps</b><strong>1 FREE treat</strong></div>
+        <div class="rewardrow"><b>🥄 10 stamps</b><strong>2 FREE treats total</strong></div>
+        <div id="rewardMsg" class="message success" role="status" aria-live="polite"></div>
+        <p class="tiny" id="totalStats">Total lifetime stamps: 0 · Rewards redeemed: 0</p>
+      </div>
+
+      <h3>Your Personal Visit QR</h3>
+      <p>Ask THE HUNGRY NEST staff to scan this QR code after your order. One stamp is allowed every 2.5 hours.</p>
+      <div class="qr-box">
+        <img id="qr" class="qr" alt="Your personal customer QR code">
+        <p class="tiny" style="margin-top: 10px;">Keep this personal card link private.</p>
+      </div>
+
+      <div class="row" style="margin-top: 12px;">
+        <button type="button" class="secondary" id="refreshBtn">↻ Refresh Card</button>
+        <a class="secondary" href="/">Back to Home</a>
+      </div>
+    </section>
+
+    <section class="panel hidden" id="errorPanel">
+      <h2>Card Not Found</h2>
+      <p id="errorText">We could not load this loyalty card.</p>
+      <a class="primary" href="/">Go to Home Page</a>
+    </section>
+  </main>
+
+  <footer>
+    <h2>THE HUNGRY NEST</h2>
+    <p>Follow our food journey</p>
+    <a class="insta" href="https://www.instagram.com/thehungarynest/" target="_blank" rel="noopener noreferrer">
+      ◎ FOLLOW US ON INSTAGRAM
+    </a>
+    <p class="tiny" style="color: #f7edda; margin-top: 6px;">@thehungarynest</p>
+  </footer>
+
+  <script>
+    const id = new URLSearchParams(location.search).get('id');
+    let previousStampCount = null;
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    function unlockAudio() {
+      if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+    }
+
+    document.addEventListener('pointerdown', unlockAudio, { once: true });
+
+    document.getElementById('soundToggle').addEventListener('click', () => {
+      unlockAudio();
+      soundEnabled = !soundEnabled;
+      document.getElementById('soundToggle').textContent = soundEnabled ? '🔊 Sound On' : '🔇 Sound Off';
+    });
+
+    function playGoldenChime() {
+      if (!soundEnabled) return;
+      try {
+        unlockAudio();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((freq, idx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+          gain.gain.setValueAtTime(0.001, now + idx * 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.08 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.35);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + idx * 0.08);
+          osc.stop(now + idx * 0.08 + 0.36);
+        });
+      } catch (e) {
+        // Audio playback blocked or unavailable
+      }
+    }
+
+    function renderCard(c, animateNew) {
+      document.getElementById('loadingPanel').classList.add('hidden');
+      document.getElementById('errorPanel').classList.add('hidden');
+      document.getElementById('cardPanel').classList.remove('hidden');
+
+      document.getElementById('hello').textContent = `Hello, ${c.name}!`;
+      document.getElementById('cardTitle').textContent = `Spoon Card #${c.cardNumber}`;
+      document.getElementById('counter').textContent = `${c.cardSlotCount} / 10`;
+
+      const stampsEl = document.getElementById('stamps');
+      stampsEl.innerHTML = '';
+      for (let i = 0; i < 10; i++) {
+        const slot = document.createElement('div');
+        const filled = i < c.cardSlotCount;
+        const isNewest = animateNew && i === c.cardSlotCount - 1;
+        slot.className = 'stamp' + (filled ? ' filled' : '') + (isNewest ? ' newly-stamped' : '');
+        slot.innerHTML = filled
+          ? `<span>🥄</span><span class="slot-num">#${i + 1}</span>`
+          : `<span>＋</span><span class="slot-num">#${i + 1}</span>`;
+        stampsEl.appendChild(slot);
+      }
+
+      document.getElementById('bar').style.width = `${c.cardSlotCount * 10}%`;
+
+      const rewardMsg = document.getElementById('rewardMsg');
+      if (animateNew) {
+        rewardMsg.textContent = '🎉 New Golden Spoon added! Enjoy your visit!';
+        playGoldenChime();
+      } else if (c.rewardsAvailable > 0) {
+        rewardMsg.textContent = `🎁 ${c.rewardsAvailable} free reward${c.rewardsAvailable > 1 ? 's' : ''} ready to redeem at the counter!`;
+      } else {
+        const needed = 5 - (c.stampCount % 5);
+        rewardMsg.textContent = `${needed} more stamp${needed > 1 ? 's' : ''} until your next free treat!`;
+      }
+
+      document.getElementById('totalStats').textContent =
+        `Total lifetime stamps: ${c.stampCount} · Rewards earned: ${c.rewardsEarned} · Redeemed: ${c.rewardsClaimed}`;
+
+      const qrImg = document.getElementById('qr');
+      if (!qrImg.dataset.loaded) {
+        qrImg.src = `/api/customer-qr/${encodeURIComponent(id)}.png`;
+        qrImg.dataset.loaded = '1';
+      }
+    }
+
+    async function loadCard(isRefresh = false) {
+      if (!id) {
+        document.getElementById('loadingPanel').classList.add('hidden');
+        document.getElementById('errorPanel').classList.remove('hidden');
+        document.getElementById('errorText').textContent = 'Your card link is missing. Please register from the home page.';
+        return;
+      }
+      try {
+        const res = await fetch(`/api/customer/${encodeURIComponent(id)}`, { cache: 'no-store' });
+        const c = await res.json();
+        if (!res.ok) throw new Error(c.error || 'Card not found.');
+
+        const gotNewStamp = previousStampCount !== null && c.stampCount > previousStampCount;
+        previousStampCount = c.stampCount;
+        renderCard(c, gotNewStamp);
+      } catch (err) {
+        if (!isRefresh) {
+          document.getElementById('loadingPanel').classList.add('hidden');
+          document.getElementById('errorPanel').classList.remove('hidden');
+          document.getElementById('errorText').textContent = err.message;
+        }
+      }
+    }
+
+    document.getElementById('refreshBtn').addEventListener('click', () => loadCard(true));
+    loadCard(false);
+    setInterval(() => loadCard(true), 4500);
+  </script>
+</body>
+</html>
